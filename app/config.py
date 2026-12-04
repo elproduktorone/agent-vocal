@@ -32,7 +32,7 @@ PIPELINE_MODE = _env("PIPELINE_MODE", "cascade").lower()  # cascade | gemini_liv
 # --- Cerveau (LLM) ---
 LLM_PROVIDER = _env("LLM_PROVIDER", "groq").lower()  # groq | gemini | openai_compatible
 LLM_MODEL = _env("LLM_MODEL")  # vide = modèle par défaut du fournisseur choisi
-GROQ_LLM_MODEL = _env("GROQ_LLM_MODEL", "openai/gpt-oss-20b")
+GROQ_LLM_MODEL = _env("GROQ_LLM_MODEL", "openai/gpt-oss-120b")
 GEMINI_LLM_MODEL = _env("GEMINI_LLM_MODEL", "gemini-3.5-flash")
 OPENAI_COMPAT_BASE_URL = _env("OPENAI_COMPAT_BASE_URL")
 OPENAI_COMPAT_API_KEY = _env("OPENAI_COMPAT_API_KEY")
@@ -45,7 +45,7 @@ GROQ_STT_MODEL = _env("GROQ_STT_MODEL", "whisper-large-v3-turbo")
 LOCAL_WHISPER_MODEL = _env("LOCAL_WHISPER_MODEL", "small")
 
 # --- Voix (TTS) ---
-EDGE_TTS_VOICE = _env("EDGE_TTS_VOICE", "fr-FR-HenriNeural")
+EDGE_TTS_VOICE = _env("EDGE_TTS_VOICE", "fr-FR-RemyMultilingualNeural")
 EDGE_TTS_RATE = _env("EDGE_TTS_RATE", "+0%")
 PIPER_VOICE = _env("PIPER_VOICE", "fr_FR-tom-medium")
 PIPER_DIR = _env("PIPER_DIR", "/models/piper")

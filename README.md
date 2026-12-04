@@ -8,8 +8,8 @@ Tu lui parles dans une page web, il t'écoute, réfléchit et te répond à voix
 | Étape | Service principal (gratuit) | Secours automatique |
 |---|---|---|
 | Oreille (voix → texte) | Groq Whisper `whisper-large-v3-turbo` | faster-whisper `small` sur le serveur |
-| Cerveau | Groq `openai/gpt-oss-20b` (ou Gemini, ou ton proxy) | l'autre fournisseur qui a une clé |
-| Bouche (texte → voix) | Edge-TTS, voix d'homme `fr-FR-HenriNeural` | Piper `fr_FR-tom-medium` sur le serveur |
+| Cerveau | Groq `openai/gpt-oss-120b` (ou Gemini, ou ton proxy) | l'autre fournisseur qui a une clé |
+| Bouche (texte → voix) | Edge-TTS, voix d'homme `fr-FR-RemyMultilingualNeural` (Rémy) | Piper `fr_FR-tom-medium` sur le serveur |
 
 - Détection de parole Silero et interruptions : intégrées à Pipecat 1.17.
 - Audio en WebRTC directement entre le navigateur et le conteneur.
@@ -38,7 +38,7 @@ Tu lui parles dans une page web, il t'écoute, réfléchit et te répond à voix
 | `LLM_PROVIDER` | non | `groq` (défaut), `gemini`, `openai_compatible` |
 | `LLM_MODEL` | non | Modèle du fournisseur choisi (vide = défaut) |
 | `OPENAI_COMPAT_BASE_URL` / `_API_KEY` / `_MODEL` | si proxy | Pour le proxy « Free Claude Code » |
-| `EDGE_TTS_VOICE` | non | `fr-FR-HenriNeural` (homme) ; autres : `fr-FR-RemyMultilingualNeural` |
+| `EDGE_TTS_VOICE` | non | `fr-FR-RemyMultilingualNeural` (homme, Rémy) ; autre : `fr-FR-HenriNeural` |
 | `PIPER_VOICE` | non | `fr_FR-tom-medium` (homme). Si tu la changes, change aussi l'argument de construction du même nom |
 | `LOCAL_WHISPER_MODEL` | non | `small` (ou `base`, plus rapide) |
 | `GEMINI_LIVE_MODEL` / `GEMINI_LIVE_VOICE` | non | `gemini-3.1-flash-live-preview` / `Charon` |
