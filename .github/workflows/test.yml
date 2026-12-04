@@ -1,0 +1,74 @@
+name: Test du conteneur
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Construire l'image Docker
+        run: docker build -t agent-vocal .
+
+      - name: Préparer le test
+        run: |
+          python3 -m pip install --quiet aiortc==1.17.2 numpy
+          mkdir -p work && chmod 777 work
+          # Jeton jetable pour le test uniquement (pas un secret).
+          echo "ACCESS_TOKEN=test-$(openssl rand -hex 24)" >> "$GITHUB_ENV"
+          echo "WEBRTC_PUBLIC_IP=127.0.0.1" >> "$GITHUB_ENV"
+          echo "WEBRTC_UDP_PORTS=40000-40009" >> "$GITHUB_ENV"
+          # Une phrase en français, fabriquée par la voix Piper de l'image.
+          docker run --rm -v "$PWD/work:/out" agent-vocal sh -c \
+            'echo "Bonjour, quel temps fera-t-il demain ?" | python -m piper -m /models/piper/fr_FR-tom-medium.onnx -f /out/phrase.wav'
+          ls -l work
+          nohup python3 tests/fake_llm.py > work/fake_llm.log 2>&1 &
+
+      - name: "Test 1 : Edge-TTS + écoute locale (sans clé Groq)"
+        run: |
+          rm -f /tmp/fake_llm_last.txt
+          docker run -d --name av1 --network host \
+            -e ACCESS_TOKEN -e WEBRTC_PUBLIC_IP -e WEBRTC_UDP_PORTS \
+            -e LLM_PROVIDER=openai_compatible \
+            -e OPENAI_COMPAT_BASE_URL=http://127.0.0.1:9000/v1 -e OPENAI_COMPAT_MODEL=fake \
+            agent-vocal
+          for i in $(seq 1 90); do curl -fsS http://127.0.0.1:8080/health && break; sleep 2; done
+          python3 tests/e2e_client.py work/phrase.wav
+          docker logs av1 2>&1 | tail -60
+          docker logs av1 2>&1 | grep -q "Edge-TTS indisponible" && echo "Attention : Edge-TTS a basculé sur Piper" || echo "Edge-TTS utilisé"
+          docker rm -f av1
+
+      - name: "Test 2 : secours Piper (Edge-TTS cassé exprès)"
+        run: |
+          rm -f /tmp/fake_llm_last.txt
+          docker run -d --name av2 --network host \
+            -e ACCESS_TOKEN -e WEBRTC_PUBLIC_IP -e WEBRTC_UDP_PORTS \
+            -e LLM_PROVIDER=openai_compatible \
+            -e OPENAI_COMPAT_BASE_URL=http://127.0.0.1:9000/v1 -e OPENAI_COMPAT_MODEL=fake \
+            -e EDGE_TTS_VOICE=fr-FR-VoixQuiNExistePas \
+            agent-vocal
+          for i in $(seq 1 90); do curl -fsS http://127.0.0.1:8080/health && break; sleep 2; done
+          python3 tests/e2e_client.py work/phrase.wav
+          docker logs av2 2>&1 | grep -q "Edge-TTS indisponible" || (echo "Le secours Piper n'a pas servi" && exit 1)
+          echo "OK secours Piper"
+          docker logs av2 > work/logs2.txt 2>&1
+          docker rm -f av2
+
+      - name: Aucun secret dans les logs ni l'image
+        run: |
+          ! grep -F "$ACCESS_TOKEN" work/logs2.txt
+          ! docker history --no-trunc agent-vocal | grep -iE "api_key=|token=[a-z0-9]"
+          echo "OK aucun jeton dans les logs ni l'historique de l'image"
+
+      - name: Logs en cas d'échec
+        if: failure()
+        run: |
+          docker logs av1 2>&1 | tail -150 || true
+          docker logs av2 2>&1 | tail -150 || true
+          cat work/fake_llm.log || true

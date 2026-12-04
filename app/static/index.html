@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Assistant vocal · elproduktor</title>
+<style>
+  :root {
+    --bg: #f6f5f2; --card: #ffffff; --text: #1d1d1f; --muted: #6b6b70;
+    --accent: #e4572e; --ok: #2e9e5b; --border: #e3e1dc; --danger: #c0392b;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #121214; --card: #1c1c20; --text: #f1f1f3; --muted: #9a9aa2;
+      --accent: #ff7a50; --ok: #4cc17f; --border: #2c2c32; --danger: #ff6b5b; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center;
+    background: var(--bg); color: var(--text);
+    font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; padding: 16px; }
+  main { width: 100%; max-width: 420px; background: var(--card); border: 1px solid var(--border);
+    border-radius: 20px; padding: 28px 24px; text-align: center; }
+  h1 { font-size: 1.35rem; margin: 0 0 4px; }
+  .brand { color: var(--muted); font-size: .85rem; margin: 0 0 24px; letter-spacing: .04em; }
+  label { display: block; text-align: left; font-size: .9rem; color: var(--muted); margin-bottom: 6px; }
+  input[type=password] { width: 100%; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--border);
+    background: var(--bg); color: var(--text); font-size: 1rem; }
+  .remember { display: flex; gap: 8px; align-items: center; justify-content: flex-start;
+    color: var(--muted); font-size: .85rem; margin: 10px 0 20px; }
+  button { width: 100%; padding: 14px; border: 0; border-radius: 14px; font-size: 1.05rem;
+    font-weight: 600; cursor: pointer; color: #fff; background: var(--accent); }
+  button.hangup { background: var(--danger); }
+  button:disabled { opacity: .5; cursor: default; }
+  .orb { width: 120px; height: 120px; border-radius: 50%; margin: 8px auto 20px;
+    background: radial-gradient(circle at 35% 35%, var(--accent), transparent 70%), var(--border);
+    transition: transform .15s ease; }
+  .orb.live { animation: pulse 2.4s ease-in-out infinite; }
+  @keyframes pulse { 50% { transform: scale(1.06); } }
+  .status { min-height: 1.5em; margin: 16px 0 0; color: var(--muted); font-size: .95rem; }
+  .status.ok { color: var(--ok); } .status.err { color: var(--danger); }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Assistant vocal</h1>
+  <p class="brand">ELPRODUKTOR</p>
+
+  <section id="login">
+    <label for="token">Mot de passe</label>
+    <input id="token" type="password" autocomplete="current-password" placeholder="Colle ton mot de passe">
+    <div class="remember"><input id="remember" type="checkbox"><label for="remember" style="margin:0">Se souvenir sur cet appareil</label></div>
+  </section>
+
+  <div id="orb" class="orb" hidden></div>
+  <button id="talk">Parler</button>
+  <p id="status" class="status"></p>
+  <audio id="voice" autoplay playsinline></audio>
+</main>
+
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const tokenInput = $("token"), remember = $("remember"), talk = $("talk");
+  const statusEl = $("status"), orb = $("orb"), login = $("login"), voice = $("voice");
+  const KEY = "agent-vocal-jeton";
+  let pc = null, stream = null, pingTimer = null;
+
+  try { const saved = localStorage.getItem(KEY); if (saved) { tokenInput.value = saved; remember.checked = true; } } catch (e) {}
+
+  function setStatus(text, kind) { statusEl.textContent = text; statusEl.className = "status " + (kind || ""); }
+  function token() { return tokenInput.value.trim(); }
+  function headers() { return { "Content-Type": "application/json", "Authorization": "Bearer " + token() }; }
+
+  function waitForIce(peer) {
+    if (peer.iceGatheringState === "complete") return Promise.resolve();
+    return new Promise((resolve) => {
+      const done = () => { if (peer.iceGatheringState === "complete") { peer.removeEventListener("icegatheringstatechange", done); resolve(); } };
+      peer.addEventListener("icegatheringstatechange", done);
+      setTimeout(resolve, 2500);
+    });
+  }
+
+  async function start() {
+    if (!token()) { setStatus("Entre ton mot de passe.", "err"); return; }
+    talk.disabled = true;
+    setStatus("Vérification…");
+    try {
+      const check = await fetch("/api/check", { method: "POST", headers: headers() });
+      if (check.status === 429) throw new Error("Trop d'essais. Réessaie dans un quart d'heure.");
+      if (!check.ok) throw new Error("Mot de passe refusé.");
+      try { remember.checked ? localStorage.setItem(KEY, token()) : localStorage.removeItem(KEY); } catch (e) {}
+
+      setStatus("Autorise le micro…");
+      stream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
+      });
+
+      setStatus("Connexion…");
+      pc = new RTCPeerConnection({ iceServers: [{ urls: "stun:stun.l.google.com:19302" }] });
+      pc.addTransceiver(stream.getAudioTracks()[0], { direction: "sendrecv" });
+      pc.ontrack = (ev) => { voice.srcObject = ev.streams[0] || new MediaStream([ev.track]); voice.play().catch(() => {}); };
+      const channel = pc.createDataChannel("chat", { ordered: true });
+      channel.onopen = () => { pingTimer = setInterval(() => { if (channel.readyState === "open") channel.send("ping: " + Date.now()); }, 1000); };
+      pc.onconnectionstatechange = () => {
+        const s = pc && pc.connectionState;
+        if (s === "connected") { setStatus("Je t'écoute. Parle normalement, tu peux me couper la parole.", "ok"); orb.classList.add("live"); }
+        if (s === "failed") { setStatus("La connexion audio a échoué (ports UDP bloqués ?).", "err"); stop(false); }
+        if (s === "disconnected" || s === "closed") { stop(false); }
+      };
+
+      await pc.setLocalDescription(await pc.createOffer());
+      await waitForIce(pc);
+      const res = await fetch("/api/offer", { method: "POST", headers: headers(),
+        body: JSON.stringify({ sdp: pc.localDescription.sdp, type: pc.localDescription.type }) });
+      if (!res.ok) throw new Error("Le serveur a refusé la connexion (" + res.status + ").");
+      const answer = await res.json();
+      await pc.setRemoteDescription({ sdp: answer.sdp, type: answer.type });
+
+      login.hidden = true; orb.hidden = false;
+      talk.textContent = "Raccrocher"; talk.classList.add("hangup"); talk.disabled = false;
+    } catch (err) {
+      setStatus(err && err.name === "NotAllowedError" ? "Le micro a été refusé." : (err.message || "Erreur."), "err");
+      stop(false, true);
+    }
+  }
+
+  function stop(notify, keepStatus) {
+    if (notify && token()) fetch("/api/hangup", { method: "POST", headers: headers() }).catch(() => {});
+    if (pingTimer) { clearInterval(pingTimer); pingTimer = null; }
+    if (pc) { try { pc.close(); } catch (e) {} pc = null; }
+    if (stream) { stream.getTracks().forEach((t) => t.stop()); stream = null; }
+    voice.srcObject = null;
+    orb.classList.remove("live"); orb.hidden = true; login.hidden = false;
+    talk.textContent = "Parler"; talk.classList.remove("hangup"); talk.disabled = false;
+    if (!keepStatus && !statusEl.classList.contains("err")) setStatus("Conversation terminée.");
+  }
+
+  talk.addEventListener("click", () => { pc ? stop(true) : start(); });
+  tokenInput.addEventListener("keydown", (e) => { if (e.key === "Enter" && !pc) start(); });
+})();
+</script>
+</body>
+</html>

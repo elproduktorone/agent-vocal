@@ -1,0 +1,5 @@
+# Versions épinglées (testées ensemble le 04/12/2026)
+pipecat-ai[webrtc,groq,google,whisper,piper,silero]==1.17.0
+edge-tts==7.4.2
+fastapi==0.165.1
+uvicorn[standard]==0.55.0
